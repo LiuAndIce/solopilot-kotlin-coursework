@@ -2,7 +2,7 @@
 
 [在线口语练习](https://solopilot.qirin.love/) · [网站使用与接口](docs/网站使用与接口.md) · [组员答辩导读](docs/答辩导读.md) · [发布版本](https://github.com/LiuAndIce/solopilot-kotlin-coursework/releases)
 
-当前网站使用 Kotlin 服务调用云对话和 ASR，本站开源语音服务负责候选词和原声音素对比。说完可以确认原话、回听单词并播放示范。实际云推理取决于硅基流动余额；备用转写仅覆盖练习场景的有限词表。以下 Android 构建说明供源码参考，不是使用网站的前置条件。
+网页可直接练习：选择情景并允许麦克风，录一段英文，核对转写再发送。SenseVoiceSmall 识别录音，星辰 Xing4.1-Preview 根据对话追问；两个云模型在上线时均列为免费。点击「选择要复听的词」可查看 PocketSphinx 对原声音素的估计，并听本站 Flite 的美式英语示范。音素差异仅供复练，不是发音分数。以下 Android 构建说明仅供源码参考。
 
 SpeakMate AI 是基于 Kotlin 的 AI 外语口语陪练与情景对话应用。用户可以选择机场、餐厅、求职等场景，与 AI 进行多轮角色扮演，录音后获得识别结果、语法纠错、表达改写和发音建议。网页端提供无需安装的浏览器练习模式，Android 端提供系统录音、语音合成与 Azure Speech 评测能力。
 
@@ -16,7 +16,7 @@ SpeakMate AI 是基于 Kotlin 的 AI 外语口语陪练与情景对话应用。�
 - AI 情景对话：机场、餐厅、求职等多轮角色扮演；本地规则可直接演示，也可配置 HTTPS Chat Completions 兼容接口。
 - 学习记录与报告：保存对话历史、练习任务、生词笔记和学习报告，便于答辩展示和复练。
 - 口语纠错：系统朗读、浏览器/Android 语音输入、本地录音回放和常见语法纠错；可选 Azure Speech 逐词/音素评测。
-- 隐私边界：仓库不包含真实 API Key；录音只有在主动评测时才上传给 Azure。
+- 隐私边界：网站在结束录音后把音频送至硅基流动转写，发送回答时才提交最近的对话，本站不持久保存原声。Android 可选评测另用 Azure。仓库不包含真实 API Key。
 
 ## 编译与运行
 
@@ -32,4 +32,4 @@ SpeakMate AI 是基于 Kotlin 的 AI 外语口语陪练与情景对话应用。�
 - [线上部署说明](docs/部署运维.md)：ECS SSH 恢复、浏览器练习页部署和回滚检查。
 - [GitHub 仓库](https://github.com/LiuAndIce/solopilot-kotlin-coursework)：由 `LiuAndIce` 维护。
 
-当前没有写入任何 API Key，也没有默认联网。在线对话和逐词/逐音素评测都必须由用户在应用设置中主动填写 HTTPS 服务配置；请不要把密钥提交到代码仓库。
+正式网站由服务器管理云服务凭证，访客无需提供密钥。自行构建 Android 客户端时需在应用设置中填写对应服务配置；请不要把密钥提交到代码仓库。

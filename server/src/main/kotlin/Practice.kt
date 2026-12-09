@@ -30,7 +30,8 @@ private fun send(exchange: HttpExchange, status: Int, data: Map<String, String>)
     exchange.sendResponseHeaders(status, bytes.size.toLong()); exchange.responseBody.use { it.write(bytes) }
 }
 fun main() {
-    val key = System.getenv("SILICONFLOW_KEY") ?: error("SILICONFLOW_KEY required")
+    val key = System.getenv("SILICONFLOW_KEY").orEmpty()
+    val enableCloud = System.getenv("ENABLE_SILICONFLOW_FREE_MODELS") == "true"
     val service = HttpServer.create(InetSocketAddress(18773), 8)
     service.executor = Executors.newFixedThreadPool(2)
     service.createContext("/api/") { exchange ->
@@ -38,8 +39,9 @@ fun main() {
             val route = exchange.requestURI.path
             if (route == "/api/health") { send(exchange,200,mapOf("service" to "speakmate-v2")); return@createContext }
             if (route !in listOf("/api/chat", "/api/transcribe")) { send(exchange,404,mapOf("error" to "接口不存在")); return@createContext }
+            if (!enableCloud || key.isBlank()) { send(exchange,503,mapOf("error" to "云端练习暂未启用")); return@createContext }
             if (exchange.requestMethod != "POST" || exchange.requestHeaders.getFirst("Origin") != "https://solopilot.qirin.love") { send(exchange,403,mapOf("error" to "请从练习页提交")); return@createContext }
-            val limit = if (route.endsWith("chat")) 16000 else 650000
+            val limit = if (route.endsWith("transcribe")) 650000 else 16000
             val bytes = exchange.requestBody.readNBytes(limit + 1)
             require(bytes.isNotEmpty() && bytes.size <= limit)
             val endpoint: String; val contentType: String; val body: ByteArray
@@ -52,18 +54,18 @@ fun main() {
                     require(who in listOf("assistant","user") && text.length in 1..1000); messages.add(mapOf("role" to who,"content" to text))
                 }
                 require(messages.last()["role"] == "user")
-                endpoint="chat/completions"; contentType="application/json"; body=json.toJson(mapOf("model" to "Qwen/Qwen2.5-7B-Instruct","messages" to messages,"max_tokens" to 180)).toByteArray()
+                endpoint="chat/completions"; contentType="application/json"; body=json.toJson(mapOf("model" to "XingChenAGI/Xing4.1-Preview","messages" to messages,"max_tokens" to 180,"enable_thinking" to false)).toByteArray()
             } else {
                 require(bytes.size >= 2048 && bytes.copyOfRange(0,4).decodeToString()=="RIFF" && bytes.copyOfRange(8,12).decodeToString()=="WAVE")
                 val boundary=UUID.randomUUID().toString(); endpoint="audio/transcriptions"; contentType="multipart/form-data; boundary=$boundary"
                 body="--$boundary\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nFunAudioLLM/SenseVoiceSmall\r\n--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"turn.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray()+bytes+"\r\n--$boundary--\r\n".toByteArray()
             }
             if (!reserve(exchange.requestHeaders.getFirst("X-Real-IP") ?: "local")) {send(exchange,429,mapOf("error" to "今日练习额度已用完")); return@createContext}
-            val response=client.send(HttpRequest.newBuilder(URI("https://api.siliconflow.cn/v1/$endpoint")).timeout(Duration.ofSeconds(25)).header("Authorization","Bearer $key").header("Content-Type",contentType).POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(),HttpResponse.BodyHandlers.ofString())
+            val response=client.send(HttpRequest.newBuilder(URI("https://api.siliconflow.cn/v1/$endpoint")).timeout(Duration.ofSeconds(25)).header("Authorization","Bearer $key").header("Content-Type",contentType).POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(),HttpResponse.BodyHandlers.ofByteArray())
             if (response.statusCode() !in 200..299) {
                 send(exchange,503,mapOf("error" to if(response.statusCode()==402) "硅基流动推理余额不足" else "云服务暂不可用（${response.statusCode()}）")); return@createContext
             }
-            val result=JsonParser.parseString(response.body()).asJsonObject
+            val result=JsonParser.parseString(response.body().decodeToString()).asJsonObject
             val text=if(route.endsWith("chat")) result.getAsJsonArray("choices")[0].asJsonObject.getAsJsonObject("message").get("content").asString else result.get("text").asString
             send(exchange,200,mapOf("text" to text))
         } catch (_: java.io.IOException) { send(exchange,503,mapOf("error" to "云服务连接失败")) }

@@ -18,7 +18,16 @@ async function api(route, body, type='application/json') {
   const res = await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':type},body,signal:AbortSignal.timeout(35000)});
   const result = await res.json().catch(()=>({})); if(!res.ok) throw Error(result.error || '服务暂不可用'); return result;
 }
-function speak(text) { if(!window.speechSynthesis) return notice('这台设备没有可用的朗读功能。'); speechSynthesis.cancel(); const line=new SpeechSynthesisUtterance(text); line.lang='en-US'; line.rate=.9; speechSynthesis.speak(line); }
+let voicePlayer, voiceBusy=false;
+async function speak(text) {
+  if(voiceBusy)return; voiceBusy=true;voicePlayer?.pause();window.speechSynthesis?.cancel();
+  try {
+    const res=await fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:text.slice(0,320)}),signal:AbortSignal.timeout(30000)});
+    if(!res.ok)throw Error(); const url=URL.createObjectURL(await res.blob()); voicePlayer=new Audio(url);
+    voicePlayer.onended=voicePlayer.onpause=voicePlayer.onerror=()=>URL.revokeObjectURL(url);await voicePlayer.play();
+  }catch{if(!window.speechSynthesis)return notice('示范音暂不可用。');const line=new SpeechSynthesisUtterance(text);line.lang='en-US';speechSynthesis.speak(line);notice('正在使用设备朗读。');}
+  finally{voiceBusy=false;}
+}
 function makeButton(text, action) { const button=document.createElement('button'); button.textContent=text; button.onclick=action; return button; }
 el('hear').onclick=()=>speak(turns.filter(turn=>turn.role==='assistant').at(-1).text.split('\n')[0]);
 el('scene').onchange=begin;
@@ -46,14 +55,18 @@ el('recorder').onclick=async()=>{
     recorder.ondataavailable=event=>parts.push(event.data);
     recorder.onstop=async()=>{clearTimeout(timer);stream.getTracks().forEach(track=>track.stop()); lock(true);el('recorder').textContent='开始录音';
       try{wav=await toWave(new Blob(parts,{type:recorder.mimeType}));playback=URL.createObjectURL(wav);el('playback').src=playback;el('review').hidden=false;notice('正在转写…');
-        let result, status='云端转写';
-        try{result=await api('transcribe',wav,'audio/wav');}catch(error){status=error.message+'；以下是本地场景词表的候选转写';result=await api('offline-transcribe',wav,'audio/wav');}
+        const [cloud,local]=await Promise.allSettled([api('transcribe',wav,'audio/wav'),api('offline-transcribe',wav,'audio/wav')]);
+        const useCloud=cloud.status==='fulfilled' && cloud.value.text?.trim();
+        if(!useCloud && local.status==='rejected')throw Error('转写暂不可用');
+        const result=useCloud?cloud.value:local.value,status=useCloud?'云端转写':'本站备用转写';
+        const normalize=text=>text.toLowerCase().replace(/[^a-z' ]+/g,' ').trim().replace(/\s+/g,' ');
+        if(useCloud && local.status==='fulfilled' && normalize(result.text)===normalize(local.value.text))result.alternatives=local.value.alternatives;
         el('confirmed').value=el('reply').value=result.text;notice(status+(result.text?'，请核对原话。':'，未听清，可手动输入。'));
         for(const entry of result.alternatives||[]){const group=document.createElement('div');group.append('你想说的是：');for(const option of entry.choices){group.append(makeButton(option,()=>{const pieces=el('confirmed').value.split(/\s+/);pieces[entry.index]=option;el('confirmed').value=el('reply').value=pieces.join(' ');group.remove();}));}el('words').append(group);}
       }
       catch(error){notice(error.message+'；可手动填入本轮英文，再选择单词对比。');}finally{lock(false);}
     };
-    resetReview();recorder.start();el('recorder').disabled=false;el('recorder').textContent='结束录音';notice('正在录音，最长 20 秒。');timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},19000);
+    resetReview();el('reply').value='';recorder.start();el('recorder').disabled=false;el('recorder').textContent='结束录音';notice('正在录音，最长 20 秒。');timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},19000);
   }catch{stream?.getTracks().forEach(track=>track.stop());lock(false);notice('无法使用麦克风，请检查浏览器权限，或输入英文。');}
 };
 el('choose').onclick=()=>{
@@ -66,5 +79,5 @@ el('choose').onclick=()=>{
     }catch(error){el('feedback').textContent=error.message;}finally{lock(false);}
   })));
 };
-el('confirmed').oninput=()=>{el('words').replaceChildren();el('feedback').textContent='';};
+el('confirmed').oninput=()=>{el('reply').value=el('confirmed').value;el('words').replaceChildren();el('feedback').textContent='';};
 begin();

@@ -1,4 +1,5 @@
 import base64
+import ctypes
 import io
 import itertools
 import json
@@ -7,6 +8,7 @@ import re
 import struct
 import tempfile
 import wave
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -92,20 +94,51 @@ def analyze(data):
             'message': '音素序列相符。' if expected.split() == observed else '两组音素有差异；请对照试听，模型也可能听错。'}
 
 
+@lru_cache(maxsize=1)
+def english_voice():
+    directory = Path('/modules/flite')
+    for name in ('libasound.so.2', 'libflite.so.1', 'libflite_usenglish.so.1', 'libflite_cmulex.so.1'):
+        ctypes.CDLL(str(directory / name), mode=ctypes.RTLD_GLOBAL)
+    engine = ctypes.CDLL(str(directory / 'libflite.so.1'))
+    engine.flite_init()
+    voices = ctypes.CDLL(str(directory / 'libflite_cmu_us_slt.so.1'))
+    voices.register_cmu_us_slt.argtypes = [ctypes.c_char_p]
+    voices.register_cmu_us_slt.restype = ctypes.c_void_p
+    voice = voices.register_cmu_us_slt(b'')
+    if not voice:
+        raise RuntimeError('English voice not available')
+    engine.flite_text_to_speech.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_char_p]
+    engine.flite_text_to_speech.restype = ctypes.c_float
+    return engine, voice, voices
+
+
+def speak(text):
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= 320 or not re.search('[a-zA-Z]', text):
+        raise ValueError('expected English text')
+    engine, voice, _ = english_voice()
+    with tempfile.NamedTemporaryFile(suffix='.wav') as output:
+        if engine.flite_text_to_speech(text.encode(), voice, output.name.encode()) <= 0:
+            raise RuntimeError('speech synthesis failed')
+        return output.read()
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         code = 200
         try:
             length = int(self.headers.get('Content-Length', 0))
-            if self.path not in ('/api/phones','/api/offline-transcribe') or self.headers.get('Origin') != 'https://solopilot.qirin.love' or not 0 < length <= 900000:
+            if self.path not in ('/api/phones','/api/offline-transcribe','/api/speak') or self.headers.get('Origin') != 'https://solopilot.qirin.love' or not 0 < length <= (2048 if self.path == '/api/speak' else 900000):
                 raise ValueError('invalid request')
             payload = self.rfile.read(length)
-            result = recognize(payload) if self.path.endswith('transcribe') else analyze(json.loads(payload))
-        except (ValueError, KeyError, TypeError, IndexError, wave.Error, EOFError, RuntimeError):
+            if self.path == '/api/speak':
+                result = speak(json.loads(payload)['text'])
+            else:
+                result = recognize(payload) if self.path.endswith('transcribe') else analyze(json.loads(payload))
+        except (ValueError, KeyError, TypeError, IndexError, wave.Error, EOFError, RuntimeError, OSError):
             code, result = 400, {'error': '无法分析该片段，请核对英文转写或重新录音。'}
-        payload = json.dumps(result, ensure_ascii=False).encode()
+        payload = result if isinstance(result, bytes) else json.dumps(result, ensure_ascii=False).encode()
         self.send_response(code)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Type', 'audio/wav' if isinstance(result, bytes) else 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(payload)))
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
