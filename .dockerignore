@@ -1,0 +1,9 @@
+.git
+android/.gradle
+android/**/build
+android/local.properties
+交付
+artifacts
+report-assets
+*.apk
+*.zip
