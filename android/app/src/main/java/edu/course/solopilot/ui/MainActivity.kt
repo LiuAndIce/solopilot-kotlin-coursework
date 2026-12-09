@@ -29,8 +29,27 @@ class MainActivity : Activity() {
     @Volatile private var recording=false
     @Volatile private var clip=ShortArray(0)
     private var recordId=""; private var dictateId=""; private var ready=false
+    private val purposeScript="""
+        (function(){
+          var main=document.getElementById('main'); if(!main) return;
+          if(!document.getElementById('solo-purpose-style')){
+            var style=document.createElement('style'); style.id='solo-purpose-style';
+            style.textContent='.purpose{background:#292236;color:#fff;padding:17px;margin:12px 0 18px;border-left:5px solid #ff886e}.purpose h2{margin:0 0 7px;color:#fff}.purpose p{margin:5px 0;color:#eee8f2}.purpose-flow{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:13px}.purpose-step{border:1px solid #6e607c;padding:9px 7px;color:#fff;font-size:12px}.purpose-step b{display:block;color:#ffb19f;font-size:16px}.purpose-links{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}.purpose-links button{background:#ff886e;color:#292236;border:0}.purpose-links button.alt{background:#fff;color:#292236}@media(max-width:520px){.purpose-flow{grid-template-columns:1fr 1fr}}';
+            document.head.appendChild(style);
+          }
+          function addPurpose(){
+            var heading=main.querySelector('h1');
+            if(!heading || heading.textContent.indexOf('学习首页')<0 || document.getElementById('solo-purpose')) return;
+            var box=document.createElement('section'); box.id='solo-purpose'; box.className='purpose';
+            box.innerHTML='<h2>AI 外语口语陪练</h2><p>选择真实生活或求职场景，与 AI 进行多轮角色扮演。先听示范，再开口回答，系统会把识别内容、语法问题和更自然的表达整理给你。</p><div class="purpose-flow"><div class="purpose-step"><b>01 选场景</b>机场、餐厅、求职面试</div><div class="purpose-step"><b>02 听示范</b>先理解语境和地道表达</div><div class="purpose-step"><b>03 开口说</b>浏览器直接使用麦克风</div><div class="purpose-step"><b>04 看纠错</b>获得评分、改写和复练建议</div></div><p><strong>当前配置：</strong>在线模型和 Azure 语音评测可以稍后在设置中补充，基础口语练习无需安装应用。</p><div class="purpose-links"><button data-jump="voice">开始口语练习</button><button data-jump="chat" class="alt">进入 AI 对话</button></div>';
+            heading.insertAdjacentElement('afterend',box);
+            box.querySelectorAll('[data-jump]').forEach(function(button){button.onclick=function(){var target=document.querySelector('[data-page="'+button.dataset.jump+'"]');if(target)target.click();};});
+          }
+          new MutationObserver(addPurpose).observe(main,{childList:true,subtree:true}); addPurpose();
+        })()
+    """.trimIndent()
     override fun onCreate(saved:Bundle?){super.onCreate(saved);repo=LocalRepository(this);tts=TextToSpeech(this){ready=it==TextToSpeech.SUCCESS};web=WebView(this);web.settings.javaScriptEnabled=true;web.settings.allowFileAccess=false;web.settings.allowContentAccess=false
-        web.webChromeClient=WebChromeClient();web.webViewClient=object:WebViewClient(){override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest)=true};web.addJavascriptInterface(Bridge(),"Workspace");setContentView(web);web.loadUrl("file:///android_asset/index.html")}
+        web.webChromeClient=WebChromeClient();web.webViewClient=object:WebViewClient(){override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest)=true;override fun onPageFinished(view:WebView,url:String){super.onPageFinished(view,url);view.evaluateJavascript(purposeScript,null)}};web.addJavascriptInterface(Bridge(),"Workspace");setContentView(web);web.loadUrl("file:///android_asset/index.html")}
     private fun respond(id:String,value:Any?=null,error:String=""){val packet=JSONObject().put("id",id).put("value",value).put("error",error);runOnUiThread{if(!isDestroyed && !isFinishing)web.evaluateJavascript("window.settle($packet)",null)}}
     private fun prefs()=getSharedPreferences("voice-${repo.currentUser!!.username}",MODE_PRIVATE)
     private fun uid()=UUID.randomUUID().toString()

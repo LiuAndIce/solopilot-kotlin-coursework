@@ -22,7 +22,7 @@ class ConfigurableAssistantService : AssistantService {
             return AssistantReply(if (followUp) "接着你刚才的「$earlier」：\n$answer" else answer)
         }
         require(settings.endpoint.isNotBlank() && settings.key.isNotBlank() && settings.model.isNotBlank()) { "请先在设置中填写 API 地址、Key 和模型名称。" }
-        val system = "You are SoloPilot, a practical AI co-founder for a one-person business. Give concise Chinese advice with concrete next actions. Use the user's knowledge when relevant. If asked for copy, produce usable copy. Return ONLY JSON: {\"reply\":\"Chinese answer\",\"drafts\":[{\"kind\":\"朋友圈文案\",\"title\":\"short title\",\"body\":\"usable draft\"}]}. Do not invent business data."
+        val system = "You are SpeakMate AI, a patient foreign-language speaking tutor. Conduct realistic multi-turn role-play in the selected scenario. Reply in the learner's target language, then give concise Chinese explanations of grammar, word choice, pronunciation and a more natural alternative. Return ONLY JSON: {\"reply\":\"tutor reply\",\"drafts\":[]}. Do not invent learner data."
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
         history.takeLast(20).forEach { messages.put(JSONObject().put("role", it.role).put("content", it.text)) }
         val context = BusinessRules.retrieve(input, knowledge).joinToString("\n") { "资料：${it.title}\n${it.content}" }
